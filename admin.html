@@ -97,6 +97,11 @@
               <label class="lbl" for="prod-categorie">Catégorie</label>
               <select id="prod-categorie" class="inp"></select>
             </div>
+            <fieldset class="sm:col-span-2 border border-[#D9C29A] bg-[#FFFBF2] p-4 space-y-2">
+              <legend class="lbl px-1">Catégories spéciales &mdash; en plus de la catégorie</legend>
+              <div id="prod-speciales" class="flex flex-wrap gap-x-6 gap-y-2"></div>
+              <p class="text-xs text-[#7F7973]">La pâtisserie reste dans sa catégorie et apparaît aussi, pendant la période, dans la catégorie spéciale cochée (affichée en tête de la carte).</p>
+            </fieldset>
             <div>
               <label class="lbl" for="prod-prix">Prix (&euro;)</label>
               <input type="number" step="0.01" min="0" id="prod-prix" required placeholder="38.00" class="inp" />
@@ -235,6 +240,30 @@
               <label class="lbl" for="cat-ordre">Ordre d'affichage</label>
               <input type="number" id="cat-ordre" value="1" required class="inp" />
             </div>
+            <div class="border border-[#D9C29A] bg-[#FFFBF2] p-4 space-y-4">
+              <label class="flex items-start gap-3 text-sm"><input type="checkbox" id="cat-speciale" class="w-4 h-4 mt-0.5 accent-[#2C2A29]" />
+                <span><strong>Catégorie spéciale</strong> &mdash; temporaire, en tête de la carte
+                  <span class="block text-xs text-[#7F7973] mt-0.5">Ex. « Noël » en décembre. Les pâtisseries cochées y apparaissent pendant la période, et restent aussi dans leur catégorie habituelle.</span></span>
+              </label>
+              <div id="cat-speciale-fields" class="hidden space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <span class="lbl">Visible à partir du</span>
+                    <div class="flex gap-2"><select id="cat-debut-jour" class="inp" aria-label="Jour de début"></select><select id="cat-debut-mois" class="inp" aria-label="Mois de début"></select></div>
+                  </div>
+                  <div>
+                    <span class="lbl">Jusqu'au (inclus)</span>
+                    <div class="flex gap-2"><select id="cat-fin-jour" class="inp" aria-label="Jour de fin"></select><select id="cat-fin-mois" class="inp" aria-label="Mois de fin"></select></div>
+                  </div>
+                </div>
+                <p class="text-xs text-[#7F7973]">Chaque année, aux mêmes dates. Une période peut passer d'une année à l'autre (ex. 15 décembre → 6 janvier).</p>
+                <div>
+                  <label class="lbl" for="cat-animation">Animation</label>
+                  <select id="cat-animation" class="inp"></select>
+                  <p id="cat-animation-hint" class="text-xs text-[#7F7973] mt-1"></p>
+                </div>
+              </div>
+            </div>
             <button type="submit" class="px-6 py-3 bg-[#2C2A29] text-[#FDFBF7] text-xs uppercase tracking-[0.2em] hover:bg-[#43403E] transition-colors">Créer la catégorie</button>
           </form>
         </div>
@@ -242,6 +271,11 @@
           <h3 class="font-serif text-2xl">Catégories existantes</h3>
           <p class="text-xs text-[#7F7973] max-w-2xl leading-relaxed">Une catégorie supprimée ou masquée n'apparaît plus en boutique : les pâtisseries qui y sont rattachées passent automatiquement dans « Autre », toujours affichée en dernier.</p>
           <div id="admin-categories-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+        <div id="admin-special-wrap" class="hidden space-y-4">
+          <h3 class="font-serif text-2xl">Catégories spéciales</h3>
+          <p class="text-xs text-[#7F7973] max-w-2xl leading-relaxed">Affichées en tête de la carte pendant leur période, chaque année. Pour y mettre une pâtisserie : « Modifier » la pâtisserie, puis cocher la catégorie spéciale. « Aperçu » ouvre la boutique avec la catégorie affichée, même hors période (visible de vous seul).</p>
+          <div id="admin-special-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
         </div>
       </div>
 

@@ -4,7 +4,9 @@ import {
   esc, formatPrice, formatDateFR, todayISO, tomorrowISO, catName, isCategoryActive,
   groupByCategory, normalizeStatut, hasSeason, seasonLabel, isInSeason, formatPrixPour,
   normalizeOrderStatut, isOrderOpen, normalizeShopSettings, cleanTag, tagKey, productTags, allTags,
-  productParfums, cleanParfumName, parfumKey, articleLabel, formatDisplayPrice, PARFUM_MAX_LENGTH
+  productParfums, cleanParfumName, parfumKey, articleLabel, formatDisplayPrice, PARFUM_MAX_LENGTH,
+  isSpecialCategory, isSpecialLive, SPECIAL_ANIMATIONS, DEFAULT_SPECIAL_PERIOD, normalizeSpecialPeriod,
+  specialPeriodLabel, nextSpecialStart, productSpecialIds, monthDay, cleanMonthDay, formatMonthDay
 } from "./catalog.js";
 import {
   currentCost, sortHistory, upsertEntry, removeEntry, marginOf, lastChange, pctChange,
@@ -850,21 +852,54 @@ $("prod-saison-mode").addEventListener("change", (e) =>
   $("prod-saison-range").classList.toggle("hidden", e.target.value !== "periode")
 );
 
+// ---------- Catégories spéciales d'une pâtisserie (cases à cocher du formulaire) ----------
+let formSpecials = new Set();
+
+/** Catégories spéciales, dans l'ordre d'affichage. */
+function specialCategories() {
+  return state.categories
+    .filter(isSpecialCategory)
+    .sort((a, b) => (Number(a.ordre) || 0) - (Number(b.ordre) || 0) || catName(a).localeCompare(catName(b), "fr"));
+}
+
+function renderSpecialChecks() {
+  const box = $("prod-speciales");
+  const list = specialCategories();
+  if (!list.length) {
+    box.innerHTML = `<p class="text-xs text-[#7F7973]">Aucune catégorie spéciale pour l'instant. Créez-en une dans l'onglet « Catégories » (ex. Noël).</p>`;
+    return;
+  }
+  box.innerHTML = list.map((c) => {
+    const status = !isCategoryActive(c) ? "masquée" : isSpecialLive(c) ? "en boutique en ce moment" : specialPeriodLabel(c.periode).toLowerCase();
+    return `<label class="flex items-start gap-2 text-sm">
+      <input type="checkbox" data-special-check value="${esc(c.id)}" ${formSpecials.has(c.id) ? "checked" : ""} class="w-4 h-4 mt-0.5 accent-[#2C2A29]" />
+      <span>${esc(catName(c))}<span class="block text-[11px] text-[#7F7973]">${esc(status)}</span></span>
+    </label>`;
+  }).join("");
+}
+$("prod-speciales").addEventListener("change", (e) => {
+  const cb = e.target.closest("input[data-special-check]");
+  if (!cb) return;
+  if (cb.checked) formSpecials.add(cb.value); else formSpecials.delete(cb.value);
+});
+
 function renderProductForm() {
   const sel = $("prod-categorie");
   const current = sel.value;
   sel.innerHTML =
     `<option value="">${AUTRE_LABEL} (sans catégorie)</option>` +
     state.categories
-      .filter(isCategoryActive)
+      .filter((c) => isCategoryActive(c) && !isSpecialCategory(c))
       .map((c) => `<option value="${esc(c.id)}">${esc(catName(c))}</option>`)
       .join("");
   sel.value = current;
+  renderSpecialChecks();
 
   const f = $("prod-filter-cat");
   const fcur = state.prodCat;
   f.innerHTML =
     `<option value="ALL">Toutes les catégories</option><option value="${BEST_ID}">&#9733; Best-Sellers</option><option value="${DRAFT_ID}">&#9998; Brouillons</option>` +
+    specialCategories().map((c) => `<option value="${esc(c.id)}">&#10022; ${esc(catName(c))}</option>`).join("") +
     groupByCategory(state.categories, [], { includeEmpty: true })
       .map((g) => `<option value="${esc(g.id)}">${esc(g.nom)}</option>`).join("");
   f.value = fcur;
@@ -900,6 +935,8 @@ function resetProductForm() {
   renderFormTags();
   formParfums = [];
   renderFormParfums();
+  formSpecials = new Set();
+  renderSpecialChecks();
   $("prod-edit-id").value = "";
   $("prod-brouillon").checked = false;
   $("prod-saison-range").classList.add("hidden");
@@ -943,7 +980,9 @@ productForm.addEventListener("submit", (e) => {
     poids: $("prod-poids").value.trim(),
     allergenes: checkedAllergenes(),
     tags: (addFormTags(tagInput.value), tagInput.value = "", [...formTags]),
-    parfums: pf.parfums
+    parfums: pf.parfums,
+    // ids des catégories spéciales cochées (celles supprimées entre-temps sont écartées)
+    categoriesSpeciales: [...formSpecials].filter((cid) => state.categories.some((c) => c.id === cid && isSpecialCategory(c)))
   };
   const revientRaw = $("prod-revient").value.trim();
   const revient = revientRaw === "" ? null : Number(revientRaw);
@@ -996,6 +1035,8 @@ function renderProducts() {
     ? groups.flatMap((g) => g.products).filter((p) => p.bestSeller === true)
     : state.prodCat === DRAFT_ID
     ? groups.flatMap((g) => g.products).filter(isDraft)
+    : state.categories.some((c) => c.id === state.prodCat && isSpecialCategory(c))
+    ? groups.flatMap((g) => g.products).filter((p) => productSpecialIds(p).includes(state.prodCat))
     : groups.filter((g) => state.prodCat === "ALL" || g.id === state.prodCat).flatMap((g) => g.products))
     .filter((p) => !state.prodSearch
       || String(p.nom || "").toLowerCase().includes(state.prodSearch)
@@ -1041,6 +1082,10 @@ function renderProducts() {
               return c == null ? "" : `<p class="text-[11px] text-[#7F7973]">Revient ${formatPrice(c)}${m ? ` &bull; marge ${formatPct(m.pct)}` : ""}</p>`;
             })()}
             ${season ? `<p class="text-[11px] text-[#7F7973]">Saison : ${esc(season.toLowerCase())}</p>` : ""}
+            ${(() => {
+              const sp = productSpecialIds(p).map((cid) => state.categories.find((c) => c.id === cid && isSpecialCategory(c))).filter(Boolean);
+              return sp.length ? `<p class="flex flex-wrap gap-1 pt-0.5">${sp.map((c) => `<span class="px-1.5 py-px border border-[#D9C29A] bg-[#FFFBF2] text-[10px] text-[#6B5225]" title="${esc(specialPeriodLabel(c.periode))}">&#10022; ${esc(catName(c))}</span>`).join("")}</p>` : "";
+            })()}
             ${recipeLink(p.id) ? `<p>${recipeLink(p.id)}</p>` : ""}
             ${productTags(p).length ? `<p class="flex flex-wrap gap-1 pt-0.5">${productTags(p).map((t) => `<span class="px-1.5 py-px border border-[#2C2A29]/20 text-[10px] text-[#2C2A29]">${esc(t)}</span>`).join("")}</p>` : ""}
             ${productParfums(p).length ? `<div class="flex flex-wrap gap-1 pt-0.5" aria-label="Parfums (cliquer pour marquer épuisé / disponible)">${productParfums(p).map((x) => `
@@ -1092,6 +1137,8 @@ function editProduct(p) {
     description: x?.description || "", composition: x?.composition || ""
   }));
   renderFormParfums();
+  formSpecials = new Set(productSpecialIds(p));
+  renderSpecialChecks();
   const seasonal = hasSeason(p.saison);
   $("prod-saison-mode").value = seasonal ? "periode" : "toujours";
   $("prod-saison-range").classList.toggle("hidden", !seasonal);
@@ -1108,10 +1155,45 @@ function editProduct(p) {
 // =============================================================
 // CATÉGORIES
 // =============================================================
+// Jour / mois d'une période (catégorie spéciale)
+const dayOptions = (sel) => Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === sel ? "selected" : ""}>${i === 0 ? "1er" : i + 1}</option>`).join("");
+const monthNameOptions = (sel) => MOIS.map((m, i) => `<option value="${i + 1}" ${i + 1 === sel ? "selected" : ""}>${m}</option>`).join("");
+const animationOptions = (sel) => SPECIAL_ANIMATIONS.map((a) => `<option value="${a.id}" ${a.id === sel ? "selected" : ""}>${esc(a.label)}</option>`).join("");
+const splitMD = (md) => { const [m, d] = md.split("-").map(Number); return { m, d }; };
+
+(() => {
+  const { debut, fin } = DEFAULT_SPECIAL_PERIOD;
+  $("cat-debut-jour").innerHTML = dayOptions(splitMD(debut).d);
+  $("cat-debut-mois").innerHTML = monthNameOptions(splitMD(debut).m);
+  $("cat-fin-jour").innerHTML = dayOptions(splitMD(fin).d);
+  $("cat-fin-mois").innerHTML = monthNameOptions(splitMD(fin).m);
+  $("cat-animation").innerHTML = animationOptions("neige");
+  const hint = () => { $("cat-animation-hint").textContent = SPECIAL_ANIMATIONS.find((a) => a.id === $("cat-animation").value)?.hint || ""; };
+  hint();
+  $("cat-animation").addEventListener("change", hint);
+  $("cat-speciale").addEventListener("change", (e) => $("cat-speciale-fields").classList.toggle("hidden", !e.target.checked));
+})();
+
+/** Période saisie (jour + mois) -> { debut, fin } au format MM-JJ, ou { error }. */
+function readPeriod(get) {
+  const debut = cleanMonthDay(monthDay(get("debut-mois"), get("debut-jour")));
+  const fin = cleanMonthDay(monthDay(get("fin-mois"), get("fin-jour")));
+  if (!debut) return { error: "Date de début invalide (ce jour n'existe pas dans ce mois)" };
+  if (!fin) return { error: "Date de fin invalide (ce jour n'existe pas dans ce mois)" };
+  return { periode: { debut, fin } };
+}
+
 $("category-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!isAdmin(state.user)) return;
   const nom = $("cat-nom").value.trim();
+  const speciale = $("cat-speciale").checked;
+  let extra = {};
+  if (speciale) {
+    const r = readPeriod((k) => $(`cat-${k}`).value);
+    if (r.error) return toast(r.error);
+    extra = { speciale: true, periode: r.periode, animation: $("cat-animation").value };
+  }
   if (nom.toLowerCase() === AUTRE_LABEL.toLowerCase()) {
     return toast("« Autre » est une catégorie automatique");
   }
@@ -1119,9 +1201,11 @@ $("category-form").addEventListener("submit", (e) => {
     return toast("Cette catégorie existe déjà");
   }
   run(async () => {
-    await addDoc(collection(db, "categories"), { nom, ordre: Number($("cat-ordre").value) || 1, actif: true });
+    await addDoc(collection(db, "categories"), { nom, ordre: Number($("cat-ordre").value) || 1, actif: true, ...extra });
     $("cat-nom").value = "";
-  }, "Catégorie créée", "Erreur création catégorie");
+    $("cat-speciale").checked = false;
+    $("cat-speciale-fields").classList.add("hidden");
+  }, speciale ? "Catégorie spéciale créée : cochez-la sur les pâtisseries concernées" : "Catégorie créée", "Erreur création catégorie");
 });
 
 function renderCategories() {
@@ -1163,6 +1247,65 @@ function renderCategories() {
     </div>`;
 
   box.innerHTML = cards + autre;
+  renderSpecialCategories();
+}
+
+/** Cartes des catégories spéciales : période, animation, état en boutique, aperçu. */
+function renderSpecialCategories() {
+  const list = specialCategories();
+  $("admin-special-wrap").classList.toggle("hidden", list.length === 0);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  $("admin-special-list").innerHTML = list.map((c) => {
+    const active = isCategoryActive(c);
+    const live = isSpecialLive(c);
+    const { debut, fin } = normalizeSpecialPeriod(c.periode);
+    const members = state.products.filter((p) => productSpecialIds(p).includes(c.id));
+    const next = nextSpecialStart(c.periode);
+    const days = Math.round((next - today) / 86400000);
+    const status = !active
+      ? `<span class="text-stone-600">Masquée : n'apparaîtra pas, même pendant la période</span>`
+      : live
+        ? `<span class="text-emerald-800">&#9679; En boutique en ce moment, jusqu'au ${esc(formatMonthDay(fin))}</span>`
+        : `<span class="text-[#7F7973]">Prochaine apparition le ${esc(formatMonthDay(debut))} ${next.getFullYear()} (dans ${days} jour${days > 1 ? "s" : ""})</span>`;
+    const pick = (part, md) => {
+      const { m, d } = splitMD(md);
+      return `<div class="flex gap-1.5">
+        <select data-action="cat-periode" data-id="${esc(c.id)}" data-part="${part}-jour" aria-label="Jour" class="px-2 py-1 text-xs border border-[#2C2A29]/30 bg-[#FDFBF7]">${dayOptions(d)}</select>
+        <select data-action="cat-periode" data-id="${esc(c.id)}" data-part="${part}-mois" aria-label="Mois" class="px-2 py-1 text-xs border border-[#2C2A29]/30 bg-[#FDFBF7]">${monthNameOptions(m)}</select>
+      </div>`;
+    };
+    return `
+      <div data-special-card class="border ${live && active ? "border-[#B08948]" : "border-[#D9C29A]"} bg-[#FFFBF2] p-4 space-y-3 ${active ? "" : "opacity-70"}">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h4 class="font-serif text-lg">&#10022; ${esc(catName(c))}</h4>
+            <p class="text-[11px]">${status}</p>
+          </div>
+          <label class="text-[10px] uppercase tracking-[0.15em] text-[#7F7973] flex items-center gap-2 shrink-0">Ordre
+            <input type="number" value="${Number(c.ordre) || 0}" data-action="cat-order" data-id="${esc(c.id)}" class="w-16 px-2 py-1 text-xs border border-[#2C2A29]/30 bg-[#FDFBF7]" />
+          </label>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] text-[#7F7973]">
+          <div class="space-y-1"><span class="block uppercase tracking-[0.15em] text-[10px]">Du</span>${pick("debut", debut)}</div>
+          <div class="space-y-1"><span class="block uppercase tracking-[0.15em] text-[10px]">Au (inclus)</span>${pick("fin", fin)}</div>
+        </div>
+        <label class="block text-[10px] uppercase tracking-[0.15em] text-[#7F7973] space-y-1"><span class="block">Animation</span>
+          <select data-action="cat-anim" data-id="${esc(c.id)}" class="w-full px-2 py-1 text-xs normal-case tracking-normal border border-[#2C2A29]/30 bg-[#FDFBF7] text-[#2C2A29]">${animationOptions(SPECIAL_ANIMATIONS.some((a) => a.id === c.animation) ? c.animation : "aucune")}</select>
+        </label>
+        <div>
+          <p class="text-[10px] uppercase tracking-[0.15em] text-[#7F7973]">${members.length} pâtisserie${members.length > 1 ? "s" : ""}</p>
+          ${members.length
+            ? `<p class="flex flex-wrap gap-1 pt-1">${members.map((p) => `<span class="px-1.5 py-px border border-[#2C2A29]/20 bg-white text-[10px]">${esc(p.nom)}${isDraft(p) ? " (brouillon)" : ""}</span>`).join("")}</p>`
+            : `<p class="text-[11px] text-[#7F7973] pt-1">Aucune pour l'instant : cochez cette catégorie dans le formulaire d'une pâtisserie.</p>`}
+        </div>
+        <div class="flex flex-wrap gap-4 pt-2 border-t border-[#2C2A29]/10">
+          <a href="index.html?apercu=${encodeURIComponent(c.id)}#cat-${encodeURIComponent(c.id)}" target="_blank" rel="noopener" class="text-[10px] uppercase tracking-[0.15em] underline">Aperçu en boutique &#8599;</a>
+          <button type="button" data-action="cat-toggle" data-id="${esc(c.id)}" class="text-[10px] uppercase tracking-[0.15em] underline">${active ? "Rendre indisponible" : "Rendre disponible"}</button>
+          <button type="button" data-action="cat-delete" data-id="${esc(c.id)}" class="text-[10px] uppercase tracking-[0.15em] text-red-700 underline">Supprimer</button>
+        </div>
+      </div>`;
+  }).join("");
 }
 
 // =============================================================
@@ -1237,6 +1380,20 @@ document.addEventListener("click", (e) => {
     if (c) run(() => updateDoc(doc(db, "categories", id), { actif: !isCategoryActive(c) }), isCategoryActive(c) ? "Catégorie masquée" : "Catégorie réactivée");
   } else if (action === "cat-delete") {
     const c = state.categories.find((x) => x.id === id);
+    if (isSpecialCategory(c)) {
+      // Catégorie spéciale : les pâtisseries restent dans leur catégorie, on retire juste la case cochée
+      const members = state.products.filter((p) => productSpecialIds(p).includes(id));
+      const extra = members.length ? `\n\n${members.length} pâtisserie${members.length > 1 ? "s" : ""} y ${members.length > 1 ? "figurent" : "figure"} : ${members.length > 1 ? "elles restent" : "elle reste"} dans ${members.length > 1 ? "leur" : "sa"} catégorie habituelle.` : "";
+      if (confirm(`Supprimer la catégorie spéciale « ${catName(c)} » ?${extra}`)) {
+        run(async () => {
+          await deleteDoc(doc(db, "categories", id));
+          await Promise.all(members.map((p) => updateDoc(doc(db, "patisseries", p.id), {
+            categoriesSpeciales: productSpecialIds(p).filter((x) => x !== id)
+          })));
+        }, "Catégorie spéciale supprimée", "Erreur suppression catégorie");
+      }
+      return;
+    }
     const n = state.products.filter((p) => p.categorieId === id).length;
     const extra = n ? `\n\n${n} pâtisserie${n > 1 ? "s" : ""} rattachée${n > 1 ? "s" : ""} passeront dans « ${AUTRE_LABEL} ».` : "";
     if (confirm(`Supprimer la catégorie « ${catName(c)} » ?${extra}`)) {
@@ -1305,6 +1462,14 @@ document.addEventListener("change", (e) => {
     if (d) d[el.dataset.field] = el.value;
   } else if (action === "cat-order") {
     run(() => updateDoc(doc(db, "categories", id), { ordre: Number(el.value) || 0 }), "Ordre mis à jour");
+  } else if (action === "cat-periode") {
+    const card = el.closest("[data-special-card]");
+    const r = readPeriod((k) => card.querySelector(`[data-action="cat-periode"][data-part="${k}"]`).value);
+    if (r.error) { toast(r.error); renderCategories(); return; }
+    run(() => updateDoc(doc(db, "categories", id), { periode: r.periode }), `Période : ${specialPeriodLabel(r.periode).toLowerCase()}`);
+  } else if (action === "cat-anim") {
+    const label = SPECIAL_ANIMATIONS.find((a) => a.id === el.value)?.label || "";
+    run(() => updateDoc(doc(db, "categories", id), { animation: el.value }), `Animation : ${label.toLowerCase()}`);
   }
 });
 

@@ -4,9 +4,13 @@ import {
   esc, formatPrice, getAvailability, groupByCategory, seasonLabel,
   productUrl, formatParts, isPieces, formatPrixPour, shopGroups, isOrderable, isPreorder, preorderLabel,
   productTags, allTags, hasTag, tagKey,
-  productParfums, findParfum, formatDisplayPrice, defaultParfum, descriptionForParfum
+  productParfums, findParfum, formatDisplayPrice, defaultParfum, descriptionForParfum, formatMonthDay
 } from "./catalog.js";
 import { getFavorites, toggleFavorite, onFavoritesChange, heartButton } from "./favorites.js";
+import { mountSpecialEffects } from "./seasonal-fx.js";
+
+// Lien « Aperçu » de l'admin (index.html?apercu=ID) : montre une catégorie spéciale hors de sa période
+const PREVIEW_ID = new URLSearchParams(location.search).get("apercu") || null;
 
 /**
  * Parfum sélectionné sur la carte d'une pâtisserie : celui choisi par le client s'il est toujours
@@ -47,6 +51,8 @@ $("nav-logo-link").addEventListener("click", (e) => {
 const CAT_BTN_BASE = "shrink-0 px-4 py-2 text-xs uppercase tracking-[0.2em] border transition-colors whitespace-nowrap";
 const CAT_BTN_ON = "bg-[#2C2A29] text-[#FDFBF7] border-[#2C2A29]";
 const CAT_BTN_OFF = "bg-transparent text-[#2C2A29] border-[#2C2A29]/20 hover:border-[#2C2A29]";
+const catBtnClass = (on, special) =>
+  `${CAT_BTN_BASE} ${on ? `${CAT_BTN_ON} is-active` : CAT_BTN_OFF}${special ? " cat-btn-special" : ""}`;
 
 // La barre de catégories est collée sous l'en-tête (lui-même collant)
 function syncStickyOffsets() {
@@ -59,7 +65,7 @@ const stickyOffset = () => siteHeader.offsetHeight + categoriesBar.offsetHeight;
 // ---------- Filtre par tag ----------
 /** Pâtisseries affichées : toutes, ou celles qui portent le tag choisi. */
 const visibleProducts = () => (state.tag ? catalog.products.filter((p) => hasTag(p, state.tag)) : catalog.products);
-const visibleGroups = () => shopGroups(catalog.categories, visibleProducts(), getFavorites());
+const visibleGroups = () => shopGroups(catalog.categories, visibleProducts(), getFavorites(), { previewId: PREVIEW_ID });
 
 function renderTagFilter() {
   const tags = state.tagFilterOn ? allTags(catalog.products) : [];
@@ -103,7 +109,7 @@ function renderCategories() {
   categoriesBar.classList.remove("hidden");
   categoriesList.classList.toggle("hidden", groups.length === 0);
   categoriesList.innerHTML = `<div class="flex gap-2 sm:gap-3 mx-auto w-max">${groups
-    .map((g) => `<button type="button" data-cat-id="${esc(g.id)}" class="${CAT_BTN_BASE} ${g.id === state.activeCategory ? CAT_BTN_ON : CAT_BTN_OFF}">${g.icon ? `${g.icon} ` : ""}${esc(g.nom)}</button>`)
+    .map((g) => `<button type="button" data-cat-id="${esc(g.id)}"${g.special ? " data-special" : ""} class="${catBtnClass(g.id === state.activeCategory, g.special)}">${g.icon ? `${g.icon} ` : ""}${esc(g.nom)}</button>`)
     .join("")}</div>`;
   syncStickyOffsets();
 }
@@ -136,7 +142,7 @@ function setActiveCategory(id) {
   state.activeCategory = id;
   categoriesList.querySelectorAll("button[data-cat-id]").forEach((btn) => {
     const on = btn.dataset.catId === id;
-    btn.className = `${CAT_BTN_BASE} ${on ? CAT_BTN_ON : CAT_BTN_OFF}`;
+    btn.className = catBtnClass(on, btn.hasAttribute("data-special"));
     if (on) {
       // garde le bouton actif visible dans la barre (mobile)
       categoriesList.scrollTo({ left: btn.offsetLeft - (categoriesList.clientWidth - btn.clientWidth) / 2, behavior: "smooth" });
@@ -216,7 +222,7 @@ function productCard(p, catLabel) {
     <article class="row-card product-card border border-[#2C2A29]/15 bg-white flex flex-col justify-between">
       <div>
         <div class="relative">
-          <a href="${link}" class="block relative aspect-[4/3] overflow-hidden border-b border-[#2C2A29]/10 bg-[#F4F0E8]" aria-label="Voir ${esc(p.nom)}">${img}${badge}</a>
+          <a href="${link}" class="card-photo block relative aspect-[4/3] overflow-hidden border-b border-[#2C2A29]/10 bg-[#F4F0E8]" aria-label="Voir ${esc(p.nom)}">${img}${badge}</a>
           ${heartButton(p.id, p.nom, "absolute bottom-3 right-3")}
         </div>
         ${parts ? `<p class="px-6 pt-3 text-[10px] uppercase tracking-[0.22em] text-[#2C2A29]">${esc(parts)}</p>` : ""}
@@ -274,6 +280,7 @@ function renderProducts() {
       // au sein d'une catégorie : disponibles, puis précommandes, puis indisponibles
       const rank = (p) => (getAvailability(p).available ? 0 : isOrderable(p) ? 1 : 2);
       const items = [...g.products].sort((a, b) => rank(a) - rank(b));
+      if (g.special) return specialSection(g, items, realName);
       return `
         <section id="cat-${esc(g.id)}" data-cat-section="${esc(g.id)}" class="row-section" aria-label="${esc(g.nom)}">
           <div class="row-grid">${items.map((p) => productCard(p, g.virtual ? realName.get(p.id) : g.nom)).join("")}</div>
@@ -281,7 +288,29 @@ function renderProducts() {
     })
     .join("");
 
+  mountSpecialEffects(productsGrid);
   updateActiveCategory();
+}
+
+/**
+ * Catégorie spéciale (ex. Noël) : un titre, la date de fin, et son animation.
+ * Chaque carte rappelle la vraie catégorie de la pâtisserie (elle y figure aussi, plus bas).
+ */
+function specialSection(g, items, realName) {
+  const fx = g.animation !== "aucune" ? ` data-special-fx="${esc(g.animation)}"` : "";
+  const cards = items
+    .map((p, i) => productCard(p, realName.get(p.id)).replace('<article class="row-card', `<article style="--i:${i}" class="row-card`))
+    .join("");
+  return `
+    <section id="cat-${esc(g.id)}" data-cat-section="${esc(g.id)}" class="row-section special-section"${fx} aria-labelledby="title-${esc(g.id)}">
+      <header class="special-head">
+        <h2 id="title-${esc(g.id)}" class="special-title">${esc(g.nom)}</h2>
+        <p class="special-sub">Jusqu’au ${esc(formatMonthDay(g.fin))}</p>
+        <div class="special-rule" aria-hidden="true"><span></span></div>
+        ${g.preview ? `<p class="special-preview">Aperçu : cette catégorie n’est pas encore visible des clients</p>` : ""}
+      </header>
+      <div class="row-grid">${cards}</div>
+    </section>`;
 }
 
 productsGrid.addEventListener("click", (e) => {
@@ -396,8 +425,22 @@ subscribeShopSettings((reglages) => {
   renderProducts();
 });
 
+// Une catégorie spéciale apparaît / disparaît d'elle-même (minuit le 1er décembre, par ex.),
+// même si la page reste ouverte : on vérifie régulièrement si la liste a changé.
+const liveSpecialKey = () => visibleGroups().filter((g) => g.special).map((g) => g.id).join("|");
+let lastSpecialKey = null;
+setInterval(() => {
+  if (!catalog.ready || document.hidden) return;
+  const key = liveSpecialKey();
+  if (key === lastSpecialKey) return;
+  lastSpecialKey = key;
+  renderCategories();
+  renderProducts();
+}, 5 * 60 * 1000);
+
 let positioned = false;
 subscribeCatalog(() => {
+  if (catalog.ready) lastSpecialKey = liveSpecialKey();
   renderTagFilter();
   renderCategories();
   renderProducts();

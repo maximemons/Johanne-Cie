@@ -85,7 +85,8 @@ function sortCategories(categories) {
  * est rangée dans "Autre", toujours placée en dernier.
  */
 export function groupByCategory(categories, products, { includeEmpty = false } = {}) {
-  const sorted = sortCategories(categories);
+  // Les catégories spéciales (temporaires) ne sont jamais une catégorie principale : voir shopGroups()
+  const sorted = sortCategories(categories.filter((c) => !isSpecialCategory(c)));
   const known = new Map(sorted.filter(isCategoryActive).map((c) => [c.id, { id: c.id, nom: catName(c), products: [] }]));
   const autre = { id: AUTRE_ID, nom: AUTRE_LABEL, products: [] };
 
@@ -96,6 +97,92 @@ export function groupByCategory(categories, products, { includeEmpty = false } =
   const groups = [...known.values()];
   if (includeEmpty) return [...groups, autre];
   return [...groups.filter((g) => g.products.length), ...(autre.products.length ? [autre] : [])];
+}
+
+// ---------- Catégories spéciales (temporaires, ex. « Noël ») ----------
+// Une catégorie spéciale est une catégorie *secondaire* : la pâtisserie garde sa vraie catégorie
+// (« Fin de repas ») et apparaît en plus dans la catégorie spéciale, en première position de la carte,
+// uniquement pendant sa période (récurrente chaque année, ex. du 1er au 31 décembre).
+// Données :
+//   categories/{id}  = { nom, ordre, actif, speciale: true, periode: { debut: "MM-JJ", fin: "MM-JJ" }, animation }
+//   patisseries/{id}.categoriesSpeciales = [idCatégorieSpéciale, ...]   (absent = aucune)
+export const isSpecialCategory = (c) => c?.speciale === true;
+
+/** Animations proposées pour une catégorie spéciale (réglées en admin). */
+export const SPECIAL_ANIMATIONS = [
+  { id: "neige", label: "Neige légère", hint: "Quelques flocons fins qui tombent lentement autour des cartes." },
+  { id: "scintillement", label: "Scintillements dorés", hint: "De petites lueurs dorées qui s'allument et s'éteignent entre les cartes." },
+  { id: "reflet", label: "Reflet doré", hint: "Un liseré doré sur les cartes, et un reflet de lumière qui les traverse de temps en temps." },
+  { id: "aucune", label: "Aucune animation", hint: "" }
+];
+export const DEFAULT_SPECIAL_PERIOD = { debut: "12-01", fin: "12-31" };
+
+const MD_RE = /^(\d{2})-(\d{2})$/;
+/** "MM-JJ" valide (jour borné au mois, 29 février accepté) ou null. */
+export function cleanMonthDay(v) {
+  const m = MD_RE.exec(String(v ?? "").trim());
+  if (!m) return null;
+  const mois = Number(m[1]), jour = Number(m[2]);
+  if (mois < 1 || mois > 12 || jour < 1) return null;
+  if (jour > new Date(2024, mois, 0).getDate()) return null; // 2024 : année bissextile
+  return `${m[1]}-${m[2]}`;
+}
+export const monthDay = (mois, jour) => `${String(mois).padStart(2, "0")}-${String(jour).padStart(2, "0")}`;
+const mdOf = (date) => monthDay(date.getMonth() + 1, date.getDate());
+
+export function normalizeSpecialPeriod(periode) {
+  return {
+    debut: cleanMonthDay(periode?.debut) || DEFAULT_SPECIAL_PERIOD.debut,
+    fin: cleanMonthDay(periode?.fin) || DEFAULT_SPECIAL_PERIOD.fin
+  };
+}
+
+/** La période (récurrente chaque année) couvre-t-elle cette date ? Gère le passage d'année (ex. 15 déc → 6 janv). */
+export function isSpecialPeriodActive(periode, date = new Date()) {
+  const { debut, fin } = normalizeSpecialPeriod(periode);
+  const md = mdOf(date);
+  return debut <= fin ? md >= debut && md <= fin : md >= debut || md <= fin;
+}
+
+/** La catégorie spéciale est-elle visible en boutique à cette date ? */
+export const isSpecialLive = (c, date = new Date()) =>
+  isSpecialCategory(c) && isCategoryActive(c) && isSpecialPeriodActive(c.periode, date);
+
+export function formatMonthDay(md) {
+  const [mois, jour] = String(md).split("-").map(Number);
+  return `${jour === 1 ? "1er" : jour} ${MOIS[mois - 1]}`;
+}
+
+/** « Du 1er décembre au 31 décembre » */
+export function specialPeriodLabel(periode) {
+  const { debut, fin } = normalizeSpecialPeriod(periode);
+  return `Du ${formatMonthDay(debut)} au ${formatMonthDay(fin)}`;
+}
+
+/** Prochaine date (≥ aujourd'hui) à laquelle la période commence. */
+export function nextSpecialStart(periode, date = new Date()) {
+  const { debut } = normalizeSpecialPeriod(periode);
+  const [mois, jour] = debut.split("-").map(Number);
+  const today = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  let y = today.getFullYear();
+  let d = new Date(y, mois - 1, jour);
+  // 29 février une année non bissextile : on glisse au 1er mars (Date le fait d'elle-même)
+  if (d < today) d = new Date(++y, mois - 1, jour);
+  return d;
+}
+
+/** Ids des catégories spéciales d'une pâtisserie, sans doublon. */
+export function productSpecialIds(p) {
+  return [...new Set((Array.isArray(p?.categoriesSpeciales) ? p.categoriesSpeciales : []).map(String).filter(Boolean))];
+}
+
+/**
+ * Catégories spéciales à afficher en boutique, dans l'ordre réglé en admin.
+ * `previewId` : affiche aussi cette catégorie hors de sa période (lien « Aperçu » de l'admin).
+ */
+export function liveSpecialCategories(categories, { date = new Date(), previewId = null } = {}) {
+  return sortCategories(categories.filter((c) =>
+    isSpecialCategory(c) && (isSpecialLive(c, date) || (previewId && c.id === previewId))));
 }
 
 // ---------- Brouillons ----------
@@ -251,17 +338,31 @@ export const FAV_ID = "__favoris__";
 export const FAV_LABEL = "Favoris";
 
 /**
- * Groupes affichés en boutique : fausse catégorie « Favoris » en première position (s'il y en a),
- * puis « Best-Sellers » (s'il y en a), puis les vraies catégories.
+ * Groupes affichés en boutique : les catégories spéciales en cours (ex. « Noël » en décembre) en tête,
+ * puis la fausse catégorie « Favoris » (s'il y en a), puis « Best-Sellers » (s'il y en a), puis les vraies catégories.
  * Un favori / best-seller reste aussi dans sa vraie catégorie. Ordre dans les fausses catégories : celui de la carte.
  */
-export function shopGroups(categories, products, favoriteIds = []) {
+export function shopGroups(categories, products, favoriteIds = [], { date = new Date(), previewId = null } = {}) {
   const groups = groupByCategory(categories, products);
   const all = groups.flatMap((g) => g.products);
   const favSet = new Set(favoriteIds);
   const favs = all.filter((p) => favSet.has(p.id));
   const best = all.filter((p) => p.bestSeller === true);
+  // Catégories spéciales en cours (ex. Noël en décembre) : tout en premier, avant les Favoris
+  const specials = liveSpecialCategories(categories, { date, previewId })
+    .map((c) => ({
+      id: c.id,
+      nom: catName(c),
+      virtual: true,
+      special: true,
+      preview: !isSpecialLive(c, date),
+      animation: SPECIAL_ANIMATIONS.some((a) => a.id === c.animation) ? c.animation : "aucune",
+      fin: normalizeSpecialPeriod(c.periode).fin,
+      products: all.filter((p) => productSpecialIds(p).includes(c.id))
+    }))
+    .filter((g) => g.products.length);
   return [
+    ...specials,
     ...(favs.length ? [{ id: FAV_ID, nom: FAV_LABEL, icon: "♥", virtual: true, products: favs }] : []),
     ...(best.length ? [{ id: BEST_ID, nom: BEST_LABEL, icon: "★", virtual: true, products: best }] : []),
     ...groups

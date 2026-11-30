@@ -112,3 +112,95 @@ button.tag-chip:hover { border-color: #2C2A29; }
 .parfum-opt:disabled { opacity: 0.5; cursor: not-allowed; }
 .parfum-opt:focus-visible { outline: 2px solid #2C2A29; outline-offset: 2px; }
 .parfum-opt img, .parfum-opt .parfum-dot { width: 2.25rem; height: 2.25rem; object-fit: cover; flex-shrink: 0; background: #F4F0E8; }
+
+/* ---------------------------------------------------------------
+   Catégories spéciales (ex. Noël) : en tête de carte, pendant leur période
+   --------------------------------------------------------------- */
+:root {
+  --gold: #B08948;          /* doré chaud, assez sombre pour rester lisible sur le crème */
+  --gold-soft: #D9C29A;
+}
+
+/* Les effets débordent sur toute la largeur de l'écran : pas de barre de défilement horizontale.
+   `clip` (et non `hidden`) ne casse pas les barres collantes (position: sticky). */
+body { overflow-x: clip; }
+
+.special-section { position: relative; padding-bottom: 0.5rem; }
+.special-section > :not(.fx-layer) { position: relative; z-index: 1; }
+
+.special-head { text-align: center; padding: 0.5rem 1rem 2rem; }
+.special-title {
+  font-family: 'Cormorant Garamond', 'Times New Roman', serif;
+  font-weight: 500;
+  font-size: clamp(2rem, 4.5vw, 3rem);
+  line-height: 1.1;
+  color: #2C2A29;
+}
+.special-sub {
+  margin-top: 0.75rem;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #7F7973;
+}
+/* Fin filet doré sous le titre, avec un losange au centre */
+.special-rule {
+  display: flex; align-items: center; justify-content: center; gap: 0.75rem;
+  margin: 1rem auto 0; max-width: 14rem; color: var(--gold);
+}
+.special-rule::before, .special-rule::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.55; }
+.special-rule span { width: 5px; height: 5px; transform: rotate(45deg); background: currentColor; }
+
+.special-preview {
+  display: inline-block; margin-top: 1rem; padding: 0.3rem 0.75rem;
+  border: 1px dashed var(--gold); color: #6B5225; background: #FFFBF2;
+  font-size: 11px; letter-spacing: 0.08em;
+}
+
+/* Bouton de la catégorie spéciale dans la barre : liseré doré quand il n'est pas actif */
+.cat-btn-special:not(.is-active) { border-color: var(--gold-soft) !important; }
+.cat-btn-special:not(.is-active):hover { border-color: var(--gold) !important; }
+
+/* Calque d'effet (canvas) : pleine largeur, derrière les cartes, fondu en haut et en bas */
+.fx-layer {
+  position: absolute;
+  z-index: 0;
+  top: -2.5rem;
+  bottom: -2.5rem;
+  left: calc(50% - 50vw);
+  width: 100vw;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 88%, transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 88%, transparent 100%);
+}
+.fx-layer.is-on { opacity: 1; }
+.fx-layer canvas { display: block; width: 100%; height: 100%; }
+
+/* « Reflet doré » : liseré doré sur les cartes, et un reflet de lumière qui traverse la photo
+   de temps en temps (décalé d'une carte à l'autre, une fois toutes les ~9 s) */
+.special-section[data-special-fx="reflet"] .row-card { border-color: var(--gold-soft); }
+.special-section[data-special-fx="reflet"] .row-card:hover { border-color: var(--gold); }
+.special-section[data-special-fx="reflet"] .card-photo::after {
+  content: "";
+  position: absolute;
+  inset: -20% auto -20% 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 246, 224, 0) 25%, rgba(255, 244, 218, 0.55) 50%, rgba(255, 246, 224, 0) 75%, transparent 100%);
+  transform: translateX(-160%) skewX(-12deg);
+  animation: fx-sheen 9s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 0.45s + 1.2s);
+  mix-blend-mode: soft-light;
+}
+@keyframes fx-sheen {
+  0%   { transform: translateX(-160%) skewX(-12deg); }
+  22%  { transform: translateX(320%) skewX(-12deg); }
+  100% { transform: translateX(320%) skewX(-12deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-layer { transition: none; }
+  .special-section[data-special-fx="reflet"] .card-photo::after { animation: none; display: none; }
+}
