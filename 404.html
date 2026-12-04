@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Johanne &amp; Cie — Pâtisserie Fines</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#FDFBF7" />
+  <meta name="apple-mobile-web-app-title" content="Johanne &amp; Cie" />
+  <link rel="icon" type="image/x-icon" href="favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="canonical" href="https://johanne-cie.github.io/Boutique/" />
+  <script>
+    (function () {
+      var BASE = "https://johanne-cie.github.io/Boutique/";
+      var PAGES = ["index.html", "produit.html", "panier.html", "compte.html", "admin.html"];
+      var file = location.pathname.split("/").pop();
+      if (PAGES.indexOf(file) === -1) file = "";
+      location.replace(BASE + file + location.search + location.hash);
+    })();
+  </script>
+  <meta http-equiv="refresh" content="3; url=https://johanne-cie.github.io/Boutique/" />
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: #FDFBF7; color: #2C2A29;
+      font-family: 'Cormorant Garamond', 'Times New Roman', serif;
+      display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 1.5rem; box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+    }
+    img { width: 100%; max-width: 350px; height: auto; display: block; margin: 0 auto 2rem; }
+    p { margin: 0; font-family: 'Montserrat', Helvetica, Arial, sans-serif; font-size: 11px;
+        letter-spacing: 0.2em; text-transform: uppercase; color: #7F7973; }
+    a { color: #2C2A29; text-underline-offset: 4px; }
+    .link { margin-top: 1.25rem; text-transform: none; letter-spacing: 0.05em; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="assets/logo.svg" alt="Maison Johanne &amp; Cie" />
+    <p>Chargement de la carte...</p>
+    <p class="link">Si rien ne se passe : <a href="https://johanne-cie.github.io/Boutique/">johanne-cie.github.io/Boutique</a></p>
+  </main>
+</body>
+</html>
